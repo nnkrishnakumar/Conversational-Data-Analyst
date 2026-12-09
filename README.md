@@ -111,58 +111,58 @@ For `Compare retail and SME onboarding volumes`, the backend follows this path:
 
 ```text
 .
-├── backend/
-│   ├── src/
-│   │   ├── app.ts
-│   │   ├── server.ts
-│   │   ├── controllers/
-│   │   │   └── chatController.ts
-│   │   ├── db/
-│   │   │   ├── schema.sql
-│   │   │   └── seed.ts
-│   │   ├── middleware/
-│   │   │   └── errorHandler.ts
-│   │   ├── routes/
-│   │   │   └── chatRoutes.ts
-│   │   └── services/
-│   │       ├── chatService.ts
-│   │       ├── executor.ts
-│   │       ├── llmProvider.ts
-│   │       ├── queryBuilder.ts
-│   │       ├── validator.ts
-│   │       └── whitelist.ts
-│   ├── tests/
-│   │   ├── chatApi.test.ts
-│   │   ├── mockLlmProvider.test.ts
-│   │   ├── nvidiaProvider.test.ts
-│   │   ├── queryBuilder.test.ts
-│   │   └── validator.test.ts
-│   ├── package.json
-│   ├── tsconfig.json
-│   └── tsconfig.test.json
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── CopyButton.tsx
-│   │   │   └── ResultRenderer.tsx
-│   │   ├── api.ts
-│   │   ├── App.tsx
-│   │   ├── main.tsx
-│   │   └── style.css
-│   ├── index.html
-│   ├── package.json
-│   ├── tsconfig.json
-│   └── vite.config.ts
-├── shared/
-│   ├── src/index.ts
-│   ├── package.json
-│   └── tsconfig.json
-├── .env.example
-├── .gitignore
-├── package.json
-├── package-lock.json
-├── README.md
-└── tsconfig.base.json
+├── backend/                         # Express API, query pipeline, SQLite database, and backend tests
+│   ├── src/                         # Backend application source
+│   │   ├── app.ts                   # Express app configuration and middleware
+│   │   ├── server.ts                # Environment loading and HTTP server startup
+│   │   ├── controllers/             # HTTP request handlers
+│   │   │   └── chatController.ts    # Validates chat requests and returns API responses
+│   │   ├── db/                      # Database schema and sample data tools
+│   │   │   ├── schema.sql           # SQLite tables, constraints, and indexes
+│   │   │   └── seed.ts              # Creates deterministic synthetic banking data
+│   │   ├── middleware/              # Shared Express middleware
+│   │   │   └── errorHandler.ts      # Converts errors to safe JSON API responses
+│   │   ├── routes/                  # API route declarations
+│   │   │   └── chatRoutes.ts        # Registers POST /api/chat
+│   │   └── services/                # Analytics and provider business logic
+│   │       ├── chatService.ts       # Orchestrates planning through query execution
+│   │       ├── executor.ts          # Executes SQL using read-only SQLite access
+│   │       ├── llmProvider.ts       # NVIDIA, Anthropic, and mock planner providers
+│   │       ├── queryBuilder.ts      # Builds parameterized SQL from validated plans
+│   │       ├── validator.ts         # Validates plans against rules and whitelist
+│   │       └── whitelist.ts         # Allowed datasets, fields, metrics, and SQL expressions
+│   ├── tests/                       # Backend unit and API tests
+│   │   ├── chatApi.test.ts          # HTTP behavior, validation, and error response tests
+│   │   ├── mockLlmProvider.test.ts  # Deterministic mock planner tests
+│   │   ├── nvidiaProvider.test.ts   # NVIDIA response parsing and normalization tests
+│   │   ├── queryBuilder.test.ts     # SQL generation and parameter binding tests
+│   │   └── validator.test.ts        # Query-plan safety and schema validation tests
+│   ├── package.json                 # Backend dependencies and dev/build/seed/test scripts
+│   ├── tsconfig.json                # Backend TypeScript build configuration
+│   └── tsconfig.test.json           # TypeScript configuration including test files
+├── frontend/                        # React and TypeScript browser application
+│   ├── src/                         # Frontend application source
+│   │   ├── components/              # Reusable UI components
+│   │   │   ├── CopyButton.tsx       # Copies answer or data to the clipboard
+│   │   │   └── ResultRenderer.tsx   # Renders result text, tables, KPIs, and charts
+│   │   ├── api.ts                   # Typed client for the chat API
+│   │   ├── App.tsx                  # Chat page, input, examples, and conversation state
+│   │   ├── main.tsx                 # React application entry point
+│   │   └── style.css                # Responsive UI styles and accessibility preferences
+│   ├── index.html                   # Vite HTML entry point and page metadata
+│   ├── package.json                 # Frontend dependencies and dev/build scripts
+│   ├── tsconfig.json                # Frontend TypeScript configuration
+│   └── vite.config.ts               # Vite React plugin, dev server, and API proxy
+├── shared/                          # Types and schemas shared by frontend and backend
+│   ├── src/index.ts                 # Query-plan, request, response, and row schemas/types
+│   ├── package.json                 # Shared workspace package metadata and exports
+│   └── tsconfig.json                # Shared package TypeScript build configuration
+├── .env.example                     # Documented environment variables without secrets
+├── .gitignore                       # Excludes local env, database, build, and dependency files
+├── package.json                     # Root workspaces and combined development/build/test commands
+├── package-lock.json                # Reproducible npm dependency versions
+├── README.md                        # Project architecture, setup, API, and technical guide
+└── tsconfig.base.json               # Strict TypeScript options shared across workspaces
 ```
 
 ### Backend files
