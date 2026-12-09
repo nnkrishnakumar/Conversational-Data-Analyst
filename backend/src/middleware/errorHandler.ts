@@ -1,7 +1,7 @@
 import type { ErrorRequestHandler } from "express";
 import type { ApiErrorCode, ChatErrorResponse } from "@cda/shared";
 import { ApiRequestError } from "../controllers/chatController.js";
-import { UnsupportedQueryError } from "../services/llmProvider.js";
+import { LlmProviderError, UnsupportedQueryError } from "../services/llmProvider.js";
 import { PlanValidationError } from "../services/validator.js";
 
 export const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
@@ -21,6 +21,10 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
     code = "UNSUPPORTED_QUERY";
     message = error.message;
     status = 422;
+  } else if (error instanceof LlmProviderError) {
+    code = "INTERNAL_ERROR";
+    message = "The AI planner could not complete that request. Please retry or rephrase your question.";
+    status = 503;
   } else if (isJsonSyntaxError(error)) {
     code = "VALIDATION_ERROR";
     message = "The request body must be valid JSON.";

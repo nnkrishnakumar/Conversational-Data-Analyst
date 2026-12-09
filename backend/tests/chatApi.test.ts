@@ -4,7 +4,11 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { LlmProvider } from "../src/services/llmProvider.js";
+import {
+  LlmProviderError,
+  UnsupportedQueryError,
+  type LlmProvider
+} from "../src/services/llmProvider.js";
 import { createApp } from "../src/app.js";
 
 const previousDatabasePath = process.env.DATABASE_PATH;
@@ -72,6 +76,41 @@ describe("POST /api/chat", () => {
       error: {
         code: "INVALID_QUESTION",
         message: "Enter a question up to 500 characters."
+      }
+    });
+  });
+
+  it("explains unsupported questions without returning a server error", async () => {
+    const unsupportedProvider: LlmProvider = {
+      async plan() {
+        throw new UnsupportedQueryError();
+      }
+    };
+    const response = await request(createApp(unsupportedProvider))
+      .post("/api/chat")
+      .send({ question: "hi" });
+
+    expect(response.status).toBe(422);
+    expect(response.body.success).toBe(false);
+    expect(response.body.error.code).toBe("UNSUPPORTED_QUERY");
+  });
+
+  it("returns a friendly retry message when the LLM provider fails", async () => {
+    const failingProvider: LlmProvider = {
+      async plan() {
+        throw new LlmProviderError("Provider detail should not be exposed.");
+      }
+    };
+    const response = await request(createApp(failingProvider))
+      .post("/api/chat")
+      .send({ question: "Show customer count" });
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      success: false,
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "The AI planner could not complete that request. Please retry or rephrase your question."
       }
     });
   });
