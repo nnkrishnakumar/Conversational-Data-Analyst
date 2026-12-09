@@ -23,7 +23,7 @@ A proof-of-concept full-stack app for asking questions about synthetic banking d
 ## Features
 
 - Chat-style React and TypeScript interface with prompt examples, loading feedback, and friendly errors.
-- Natural-language question planning using NVIDIA Nemotron by default, with optional Anthropic and explicitly selected deterministic mock providers.
+- Natural-language question planning using NVIDIA Nemotron, with an explicitly selected deterministic mock provider for tests/offline development.
 - Four demonstration question intents:
   - Monthly onboarding applications by customer segment.
   - Branches ranked by onboarding rejection rate.
@@ -47,10 +47,8 @@ flowchart TD
   Controller --> Service[Chat service]
   Service --> Provider{Configured LLM provider}
   Provider -->|NVIDIA default| NVIDIA[NVIDIA OpenAI-compatible API]
-  Provider -->|Optional| Anthropic[Anthropic Messages API]
   Provider -->|Explicit offline/test option| Mock[Deterministic mock planner]
   NVIDIA --> Plan[Structured QueryPlan JSON]
-  Anthropic --> Plan
   Mock --> Plan
   Plan --> Normalize[Normalize known provider variations]
   Normalize --> Validate[Zod schema and dataset whitelist]
@@ -127,7 +125,7 @@ For `Compare retail and SME onboarding volumes`, the backend follows this path:
 │   │   └── services/                # Analytics and provider business logic
 │   │       ├── chatService.ts       # Orchestrates planning through query execution
 │   │       ├── executor.ts          # Executes SQL using read-only SQLite access
-│   │       ├── llmProvider.ts       # NVIDIA, Anthropic, and mock planner providers
+│   │       ├── llmProvider.ts       # NVIDIA and mock planner providers
 │   │       ├── queryBuilder.ts      # Builds parameterized SQL from validated plans
 │   │       ├── validator.ts         # Validates plans against rules and whitelist
 │   │       └── whitelist.ts         # Allowed datasets, fields, metrics, and SQL expressions
@@ -174,7 +172,7 @@ For `Compare retail and SME onboarding volumes`, the backend follows this path:
 | `backend/src/routes/chatRoutes.ts` | Registers `POST /api/chat` and injects the configured provider into the service. |
 | `backend/src/controllers/chatController.ts` | Validates the request shape and question length; calls the chat service. |
 | `backend/src/middleware/errorHandler.ts` | Maps validation, unsupported-question, malformed JSON, provider, and internal errors to JSON responses without stack traces. |
-| `backend/src/services/llmProvider.ts` | Defines the provider interface and NVIDIA, Anthropic, and mock implementations. Parses provider output as data, normalizes known plan variations, and aligns the four named assessment examples. |
+| `backend/src/services/llmProvider.ts` | Defines the provider interface and NVIDIA and mock implementations. Parses provider output as data, normalizes known plan variations, and aligns the four named assessment examples. |
 | `backend/src/services/whitelist.ts` | Defines allowed dataset tables, joins, metrics, dimensions, filters, and SQL expressions. |
 | `backend/src/services/validator.ts` | Validates plan structure, fields, metrics, aliases, dimensions, filters, sorting, derived metrics, and the 100-row limit. |
 | `backend/src/services/queryBuilder.ts` | Constructs SQL only from the whitelist, binds all filter values, uses case-insensitive text matching, and adds a bounded row limit. |
@@ -223,7 +221,7 @@ Foreign keys connect customers and applications to branches, and applications an
 - **Frontend:** React, TypeScript, Vite, Recharts.
 - **Backend:** Node.js, TypeScript, Express 5, Zod.
 - **Database:** SQLite through `better-sqlite3`.
-- **LLM providers:** NVIDIA OpenAI-compatible API by default; optional Anthropic SDK; deterministic mock provider for tests/offline development.
+- **LLM providers:** NVIDIA OpenAI-compatible API; deterministic mock provider for tests/offline development.
 - **Testing:** Vitest and supertest.
 - **Repository:** npm workspaces (`backend`, `frontend`, `shared`).
 
@@ -272,16 +270,14 @@ npm run dev          # Start backend and frontend together
 
 | Variable | Default | Description |
 |---|---|---|
-| `LLM_PROVIDER` | `nvidia` | Provider: `nvidia`, `anthropic`, or explicitly `mock`. |
+| `LLM_PROVIDER` | `nvidia` | Provider: `nvidia` or explicitly `mock`. |
 | `NVIDIA_API_KEY` | — | Required when `LLM_PROVIDER=nvidia`. |
 | `NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | NVIDIA model ID. |
-| `ANTHROPIC_API_KEY` | — | Required when `LLM_PROVIDER=anthropic`. |
-| `ANTHROPIC_MODEL` | `claude-3-5-haiku-latest` | Anthropic model ID. |
 | `PORT` | `3001` | Backend HTTP port. |
 | `FRONTEND_ORIGIN` | `http://localhost:5173` | Allowed browser origin for CORS. |
 | `DATABASE_PATH` | `data/analyst.sqlite` | SQLite path, resolved from the backend working directory. |
 
-The server fails explicitly when the selected live provider has no API key; it does not silently fall back to mock mode. Mock mode is selected only by setting `LLM_PROVIDER=mock`.
+The server fails explicitly when NVIDIA is selected without an API key; it does not silently fall back to mock mode. Mock mode is selected only by setting `LLM_PROVIDER=mock`.
 
 ## API
 
@@ -367,7 +363,7 @@ npm test
 - The four stated prompts have explicit intent alignment to make the assessment examples reliable. Other questions depend on the configured model producing a plan supported by the whitelist.
 - A model’s plan is always validated, but normalization cannot make every ambiguous natural-language request correct. Rephrase unsupported questions.
 - The mock provider is deterministic and recognizes only the four example question patterns. It is for tests and explicitly selected offline development, not the default.
-- NVIDIA and Anthropic require working credentials, network access, and model availability.
+- NVIDIA requires a working credential, network access, and model availability.
 - Only fields and aggregations declared in `whitelist.ts` are queryable. Date columns are filter-only; time series group by the configured month/week grain.
 - Results are capped at 100 rows. Query execution is read-only. Conversations are not persisted.
 - The default rate limiter is process-local. There is no authentication, authorization, tenant separation, or production observability.
