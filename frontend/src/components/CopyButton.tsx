@@ -19,7 +19,7 @@ export function CopyButton({ label, value }: CopyButtonProps) {
 
   return (
     <span className="copy-control">
-      <button className="copy-button" type="button" onClick={copy} aria-label={`Copy ${label}`}>
+      <button className="copy-button" type="button" onClick={copy} aria-label={label}>
         {label}
       </button>
       {status && <span className="copy-status" role="status">{status}</span>}
