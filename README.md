@@ -36,8 +36,7 @@ README.md
 
 ## Completed functionality
 
-- Four deterministic mock plans for the supplied example questions.
-- Optional Anthropic planner selected with `LLM_PROVIDER=anthropic`; no API key is needed for mock mode.
+- Anthropic-backed planning by default; an explicit deterministic mock provider is available for tests or offline development.
 - Zod request and plan validation with dataset-specific field, metric, and dimension whitelists.
 - SQL assembled only from fixed table/field definitions. Filter values are always bound parameters; the planner never returns SQL.
 - Read-only SQLite execution with a hard maximum of 100 result rows.
@@ -52,7 +51,7 @@ Requires Node.js 20 or newer and npm.
 
 ```sh
 npm install
-cp .env.example .env
+# Add your Anthropic API key to .env
 npm run seed
 npm run dev
 ```
@@ -69,7 +68,7 @@ npm test
 npm run seed
 ```
 
-To try Anthropic instead, set `LLM_PROVIDER=anthropic` and provide `ANTHROPIC_API_KEY` in `.env`. `ANTHROPIC_MODEL` can override the default model. The server refuses to start in Anthropic mode without a key; it does not silently switch providers.
+Anthropic is the default provider. Set `ANTHROPIC_API_KEY` in `.env` before starting the backend. `ANTHROPIC_MODEL` can override the default model. The server refuses to start without a key; it does not silently switch providers. The deterministic mock provider remains available only when explicitly selected with `LLM_PROVIDER=mock`.
 
 ## API
 

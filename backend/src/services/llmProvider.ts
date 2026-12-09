@@ -134,7 +134,7 @@ export class AnthropicLlmProvider implements LlmProvider {
 }
 
 export function createLlmProvider(
-  providerName = process.env.LLM_PROVIDER ?? "mock",
+  providerName = process.env.LLM_PROVIDER ?? "anthropic",
   apiKey = process.env.ANTHROPIC_API_KEY,
   model = process.env.ANTHROPIC_MODEL ?? "claude-3-5-haiku-latest"
 ): LlmProvider {
