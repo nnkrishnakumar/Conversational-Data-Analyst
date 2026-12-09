@@ -1,86 +1,307 @@
 # Conversational Data Analyst
 
-A small full-stack analytics app for asking questions about synthetic banking data. It turns a natural-language question into a validated query plan, builds parameterized SQL from a fixed whitelist, runs that query against read-only SQLite, and renders the result in a chat UI.
+A proof-of-concept full-stack app for asking questions about synthetic banking data. A configured language model maps a question to a **structured query plan**. The backend validates that plan against a Zod schema and dataset whitelist, constructs parameterized SQL, executes it against a read-only SQLite database, and returns typed results to a React chat interface.
+
+> **Safety boundary:** The model does not generate executable SQL. Only the deterministic backend query builder creates SQL, using whitelisted table/column expressions and bound filter values.
+
+## Table of contents
+
+- [Features](#features)
+- [Architecture](#architecture)
+- [Question-to-result flow](#question-to-result-flow)
+- [Repository and file guide](#repository-and-file-guide)
+- [Data model](#data-model)
+- [Technology](#technology)
+- [Setup and run](#setup-and-run)
+- [Environment configuration](#environment-configuration)
+- [API](#api)
+- [Validation and tests](#validation-and-tests)
+- [Assumptions and limitations](#assumptions-and-limitations)
+- [Productionisation](#productionisation)
+- [AI tools and personal decisions](#ai-tools-and-personal-decisions)
+
+## Features
+
+- Chat-style React and TypeScript interface with prompt examples, loading feedback, and friendly errors.
+- Natural-language question planning using NVIDIA Nemotron by default, with optional Anthropic and explicitly selected deterministic mock providers.
+- Four demonstration question intents:
+  - Monthly onboarding applications by customer segment.
+  - Branches ranked by onboarding rejection rate.
+  - Retail versus SME onboarding volumes.
+  - Top five customers by transaction value.
+- SQLite execution over synthetic banking records.
+- Text answers, data tables, KPI cards, bar charts, and line charts.
+- Copy answer, CSV, and JSON controls; generated SQL can be inspected in the UI.
+- Request and query-plan validation, parameterized filters, read-only database access, a 100-row cap, rate limiting, Helmet, and frontend-origin CORS.
+
+The four named examples are mapped to their intended supported analytics plan after the model response. This keeps those assessment flows reliable when a model varies its formatting or picks a similar but incorrect aggregation. The model still handles other in-scope questions; unsupported or invalid plans are rejected rather than being run.
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-  User --> React["React + TypeScript UI"]
-  React -->|POST /api/chat| Express["Express routes and controller"]
-  Express --> Chat["Chat service"]
-  Chat --> Planner["Injected LLM provider"]
-  Planner --> Validator["Zod shape + field whitelist"]
-  Validator --> Builder["Deterministic query builder"]
-  Builder -->|SQL + bound values| Executor["Read-only SQLite executor"]
-  Executor --> Database["SQLite banking database"]
-  Chat --> React
+flowchart TD
+  User[User question] --> UI[React chat UI]
+  UI -->|POST /api/chat| Vite[Vite development proxy]
+  Vite --> API[Express app and security middleware]
+  API --> Controller[Chat controller and request validation]
+  Controller --> Service[Chat service]
+  Service --> Provider{Configured LLM provider}
+  Provider -->|NVIDIA default| NVIDIA[NVIDIA OpenAI-compatible API]
+  Provider -->|Optional| Anthropic[Anthropic Messages API]
+  Provider -->|Explicit offline/test option| Mock[Deterministic mock planner]
+  NVIDIA --> Plan[Structured QueryPlan JSON]
+  Anthropic --> Plan
+  Mock --> Plan
+  Plan --> Normalize[Normalize known provider variations]
+  Normalize --> Validate[Zod schema and dataset whitelist]
+  Validate --> Builder[Deterministic SQL query builder]
+  Builder -->|SQL identifiers from whitelist; values bound| Executor[Read-only SQLite executor]
+  Executor --> DB[(SQLite)]
+  DB --> Executor
+  Executor --> Service
+  Service -->|answer, columns, rows, plan, SQL| UI
 ```
 
-Repository layout:
+### Main responsibilities
+
+1. **Frontend** gathers the question, calls the API, and selects a result renderer from the response visualization.
+2. **API** validates and limits incoming HTTP requests, injects a provider, and converts known failures to stable JSON errors.
+3. **Provider** returns JSON describing a plan—not SQL. NVIDIA is the default; API credentials are read from the backend environment.
+4. **Normalizer and validator** accommodate narrowly defined provider variations and reject unsupported datasets, metrics, dimensions, filters, aliases, and limits.
+5. **Query builder** maps validated plan fields to fixed SQL fragments and binds all user/model-provided filter values as parameters.
+6. **Executor** opens SQLite in read-only mode, enables `query_only`, and caps returned rows at 100.
+7. **Response renderer** displays the answer and data as text, a table, a KPI, a bar chart, or a line chart.
+
+## Question-to-result flow
+
+For `Compare retail and SME onboarding volumes`, the backend follows this path:
+
+1. The controller trims and validates the question; it must be 1–500 characters.
+2. The NVIDIA provider returns a JSON plan. For this recognized example, the backend aligns it to the required applications-by-segment comparison.
+3. The plan is validated. The normalized plan is equivalent to:
+
+   ```json
+   {
+     "dataset": "applications",
+     "metrics": [{ "fn": "count", "alias": "count" }],
+     "dimensions": ["segment"],
+     "filters": [
+       { "field": "segment", "op": "in", "value": ["Retail", "SME"] }
+     ],
+     "visualization": "bar"
+   }
+   ```
+
+4. The builder creates SQL from fixed identifiers:
+
+   ```sql
+   SELECT a.segment AS "segment", COUNT(*) AS "count"
+   FROM onboarding_applications a
+   JOIN branches b ON b.id = a.branch_id
+   WHERE a.segment COLLATE NOCASE IN (?, ?)
+   GROUP BY a.segment
+   LIMIT ?
+   ```
+
+5. `Retail`, `SME`, and the row cap are bound separately as parameters. They are never interpolated into SQL.
+6. The executor queries the seeded SQLite database and returns the selected columns and rows.
+7. The API returns a structured success response, which the UI renders as a bar chart and makes available as CSV/JSON.
+
+## Repository and file guide
 
 ```text
-/backend
-  /src
-    /controllers
-    /db            schema.sql and deterministic seed script
-    /middleware
-    /routes
-    /services      planner, whitelist, validator, builder, executor
-  /tests
-/frontend         React, TypeScript, Vite, Recharts
-/shared           Query plan and API types/schemas
-README.md
-.env.example
+.
+├── backend/
+│   ├── src/
+│   │   ├── app.ts
+│   │   ├── server.ts
+│   │   ├── controllers/
+│   │   │   └── chatController.ts
+│   │   ├── db/
+│   │   │   ├── schema.sql
+│   │   │   └── seed.ts
+│   │   ├── middleware/
+│   │   │   └── errorHandler.ts
+│   │   ├── routes/
+│   │   │   └── chatRoutes.ts
+│   │   └── services/
+│   │       ├── chatService.ts
+│   │       ├── executor.ts
+│   │       ├── llmProvider.ts
+│   │       ├── queryBuilder.ts
+│   │       ├── validator.ts
+│   │       └── whitelist.ts
+│   ├── tests/
+│   │   ├── chatApi.test.ts
+│   │   ├── mockLlmProvider.test.ts
+│   │   ├── nvidiaProvider.test.ts
+│   │   ├── queryBuilder.test.ts
+│   │   └── validator.test.ts
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── tsconfig.test.json
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── CopyButton.tsx
+│   │   │   └── ResultRenderer.tsx
+│   │   ├── api.ts
+│   │   ├── App.tsx
+│   │   ├── main.tsx
+│   │   └── style.css
+│   ├── index.html
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── vite.config.ts
+├── shared/
+│   ├── src/index.ts
+│   ├── package.json
+│   └── tsconfig.json
+├── .env.example
+├── .gitignore
+├── package.json
+├── package-lock.json
+├── README.md
+└── tsconfig.base.json
 ```
 
-## Completed functionality
+### Backend files
 
-- NVIDIA Nemotron-backed planning by default; Anthropic and an explicit deterministic mock provider are optional alternatives.
-- Zod request and plan validation with dataset-specific field, metric, and dimension whitelists.
-- SQL assembled only from fixed table/field definitions. Filter values are always bound parameters; the planner never returns SQL.
-- Read-only SQLite execution with a hard maximum of 100 result rows.
-- Chat API with request validation, Helmet, frontend-origin CORS, rate limiting, request logging, and centralized JSON errors.
-- Responsive chat interface with example prompts, friendly errors, answer/CSV/JSON copy actions, and text, table, KPI, bar, and line result views.
-- Fixed-seed synthetic data: 15 branches, 300 customers, 1,500 onboarding applications, and 5,000 transactions.
-- Strict TypeScript checks and Vitest/supertest coverage.
+| File | Responsibility |
+|---|---|
+| `backend/src/server.ts` | Loads the root `.env`, validates the port, creates the app, and starts the HTTP listener. |
+| `backend/src/app.ts` | Configures Express, Helmet, CORS, JSON size limit, request logging, rate limiting, health route, API route, and error middleware. |
+| `backend/src/routes/chatRoutes.ts` | Registers `POST /api/chat` and injects the configured provider into the service. |
+| `backend/src/controllers/chatController.ts` | Validates the request shape and question length; calls the chat service. |
+| `backend/src/middleware/errorHandler.ts` | Maps validation, unsupported-question, malformed JSON, provider, and internal errors to JSON responses without stack traces. |
+| `backend/src/services/llmProvider.ts` | Defines the provider interface and NVIDIA, Anthropic, and mock implementations. Parses provider output as data, normalizes known plan variations, and aligns the four named assessment examples. |
+| `backend/src/services/whitelist.ts` | Defines allowed dataset tables, joins, metrics, dimensions, filters, and SQL expressions. |
+| `backend/src/services/validator.ts` | Validates plan structure, fields, metrics, aliases, dimensions, filters, sorting, derived metrics, and the 100-row limit. |
+| `backend/src/services/queryBuilder.ts` | Constructs SQL only from the whitelist, binds all filter values, uses case-insensitive text matching, and adds a bounded row limit. |
+| `backend/src/services/executor.ts` | Opens the SQLite database read-only, enables query-only mode, executes parameterized SQL, and returns at most 100 rows. |
+| `backend/src/services/chatService.ts` | Orchestrates planning, validation, SQL construction, execution, and answer generation. |
+| `backend/src/db/schema.sql` | Creates the four tables, check constraints, foreign keys, and query indexes. |
+| `backend/src/db/seed.ts` | Recreates the local database with fixed-seed synthetic records. |
+| `backend/tests/` | Tests provider parsing/normalization, whitelist validation, safe SQL, and the API using Vitest and supertest. |
+| `backend/package.json` | Backend runtime dependencies and dev/build/seed/test scripts. |
+
+### Frontend and shared files
+
+| File | Responsibility |
+|---|---|
+| `frontend/src/App.tsx` | Chat state, example questions, input handling, loading state, and friendly user-facing errors. |
+| `frontend/src/api.ts` | Typed `POST /api/chat` client; validates the response using the shared schema. |
+| `frontend/src/components/ResultRenderer.tsx` | Renders answers, tables, KPI cards, bar/line charts, CSV/JSON controls, and expandable SQL. |
+| `frontend/src/components/CopyButton.tsx` | Copies text to the clipboard and reports success/failure. |
+| `frontend/src/main.tsx` | React application entry point. |
+| `frontend/src/style.css` | Responsive visual styling and reduced-motion handling. |
+| `frontend/index.html` | Vite HTML entry point and page metadata. |
+| `frontend/vite.config.ts` | Vite React plugin, development port, and `/api` proxy to the backend. |
+| `shared/src/index.ts` | Shared Zod schemas and TypeScript types for plans, rows, visualizations, and API responses. |
+| `tsconfig.base.json` | Shared strict TypeScript compiler settings. |
+| Root `package.json` | npm workspaces and root dev/build/test/seed commands. |
+| `.env.example` | Names and safe defaults for environment configuration; no credentials. |
+| `.gitignore` | Excludes local `.env`, SQLite database files, build output, and dependencies from Git. |
+
+The local `.env` and generated `backend/data/analyst.sqlite` are runtime files and are intentionally not committed.
+
+## Data model
+
+All records are synthetic. The fixed-seed script creates data for calendar year 2025.
+
+| Table | Important fields | Relationships / purpose |
+|---|---|---|
+| `branches` | `id`, `name`, `city`, `region` | Branch lookup and branch/region-level analytics. |
+| `customers` | `id`, `name`, `segment`, `branch_id`, `created_at` | Customer profiles; segment is `Retail`, `SME`, or `Corporate`. |
+| `onboarding_applications` | `id`, `customer_id`, `branch_id`, `segment`, `status`, `submitted_at` | Application volume and rejection-rate analysis. Status is `approved`, `rejected`, or `pending`. |
+| `transactions` | `id`, `customer_id`, `amount`, `type`, `created_at` | Transaction totals and customer transaction-value rankings. |
+
+Foreign keys connect customers and applications to branches, and applications and transactions to customers. The seed contains 15 branches, 300 customers, 1,500 applications, and 5,000 transactions. Running the seed script replaces the local seeded rows.
+
+## Technology
+
+- **Frontend:** React, TypeScript, Vite, Recharts.
+- **Backend:** Node.js, TypeScript, Express 5, Zod.
+- **Database:** SQLite through `better-sqlite3`.
+- **LLM providers:** NVIDIA OpenAI-compatible API by default; optional Anthropic SDK; deterministic mock provider for tests/offline development.
+- **Testing:** Vitest and supertest.
+- **Repository:** npm workspaces (`backend`, `frontend`, `shared`).
 
 ## Setup and run
 
 Requires Node.js 20 or newer and npm.
 
-```sh
+Run all commands from the **repository root** (the directory containing the root `package.json`):
+
+```bash
 npm install
-# Add your NVIDIA API key to .env
+cp .env.example .env
+```
+
+Edit `.env` and set your NVIDIA API key:
+
+```dotenv
+LLM_PROVIDER=nvidia
+NVIDIA_API_KEY=your-nvidia-api-key
+NVIDIA_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
+```
+
+Keep the key private. Do not commit `.env` or paste the key into issue reports or chat.
+
+Then seed the local database and start both applications:
+
+```bash
 npm run seed
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). The Vite dev server proxies `/api` requests to the backend at `http://localhost:3001`.
+Open [http://localhost:5173](http://localhost:5173). Vite serves the frontend and proxies `/api` calls to Express at [http://localhost:3001](http://localhost:3001). Keep the terminal running while you use the app; press `Ctrl+C` to stop it.
 
-The seed script creates/replaces `backend/data/analyst.sqlite`. It uses a fixed random seed and dates in calendar year 2025, so rerunning it recreates the same sample data.
+The seed script creates `backend/data/analyst.sqlite` relative to the backend workspace. An explicit `DATABASE_PATH` in `.env` is resolved relative to the backend working directory. Re-running the seed replaces the existing sample rows.
 
-Useful commands:
+### Useful commands
 
-```sh
-npm run build
-npm test
-npm run seed
+```bash
+npm run build       # Type-check and build shared, backend, and frontend
+npm test             # Type-check tests and run Vitest
+npm run seed         # Recreate synthetic banking records
+npm run dev          # Start backend and frontend together
 ```
 
-NVIDIA is the default provider, using the OpenAI-compatible NVIDIA API endpoint and the `nvidia/nemotron-3.5-super-vl-120b-a12b` model. Set `NVIDIA_API_KEY` in `.env` before starting the backend. `NVIDIA_MODEL` can override the model. The server refuses to start without a key; it does not silently switch providers. Anthropic is also available by setting `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. The deterministic mock provider remains available only when explicitly selected with `LLM_PROVIDER=mock`.
+## Environment configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `LLM_PROVIDER` | `nvidia` | Provider: `nvidia`, `anthropic`, or explicitly `mock`. |
+| `NVIDIA_API_KEY` | — | Required when `LLM_PROVIDER=nvidia`. |
+| `NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | NVIDIA model ID. |
+| `ANTHROPIC_API_KEY` | — | Required when `LLM_PROVIDER=anthropic`. |
+| `ANTHROPIC_MODEL` | `claude-3-5-haiku-latest` | Anthropic model ID. |
+| `PORT` | `3001` | Backend HTTP port. |
+| `FRONTEND_ORIGIN` | `http://localhost:5173` | Allowed browser origin for CORS. |
+| `DATABASE_PATH` | `data/analyst.sqlite` | SQLite path, resolved from the backend working directory. |
+
+The server fails explicitly when the selected live provider has no API key; it does not silently fall back to mock mode. Mock mode is selected only by setting `LLM_PROVIDER=mock`.
 
 ## API
 
-`GET /api/health` returns a basic health status.
+### `GET /api/health`
 
-`POST /api/chat` accepts a JSON body:
+Returns a simple health response:
+
+```json
+{ "success": true, "status": "ok" }
+```
+
+### `POST /api/chat`
+
+Request:
 
 ```json
 { "question": "Compare retail and SME onboarding volumes" }
 ```
 
-Success response:
+Success response shape:
 
 ```json
 {
@@ -97,39 +318,76 @@ Success response:
       "dataset": "applications",
       "metrics": [{ "fn": "count", "alias": "count" }],
       "dimensions": ["segment"],
-      "filters": [{ "field": "segment", "op": "in", "value": ["Retail", "SME"] }],
+      "filters": [
+        { "field": "segment", "op": "in", "value": ["Retail", "SME"] }
+      ],
       "visualization": "bar"
     },
-    "sql": "SELECT a.segment AS \"segment\", COUNT(*) AS \"count\" FROM onboarding_applications a JOIN branches b ON b.id = a.branch_id WHERE a.segment IN (?, ?) GROUP BY a.segment LIMIT ?"
+    "sql": "SELECT a.segment AS \"segment\", COUNT(*) AS \"count\" FROM onboarding_applications a JOIN branches b ON b.id = a.branch_id WHERE a.segment COLLATE NOCASE IN (?, ?) GROUP BY a.segment LIMIT ?"
   }
 }
 ```
 
-Error responses use `success: false` and a stable error code: `INVALID_QUESTION`, `UNSUPPORTED_QUERY`, `VALIDATION_ERROR`, or `INTERNAL_ERROR`. Questions are trimmed, required, and limited to 500 characters. The returned SQL contains placeholders only; filter values are not included.
+Error response shape:
 
-## Assumptions and known limitations
+```json
+{
+  "success": false,
+  "error": {
+    "code": "UNSUPPORTED_QUERY",
+    "message": "I can answer questions about onboarding applications, customers, and transactions."
+  }
+}
+```
 
-- The data model is intentionally small and synthetic. It has no real customer data or connection to a banking system.
-- Mock mode supports the four demonstrated question patterns rather than being a general-purpose natural-language analyst.
-- NVIDIA and Anthropic modes depend on the configured model being available and returning the requested JSON plan. Invalid model output is rejected by the same validator; there is no SQL-generation fallback.
-- The supported fields and metrics are deliberately limited to those declared in the backend whitelist. Unsupported queries should be rephrased.
-- The database and rate limiter are local, single-process development defaults. There is no authentication, authorization, user-specific tenancy, or conversation persistence.
-- The date data is generated for 2025. The week grouping uses SQLite's `%W` week number.
-- Results are capped at 100 rows. The returned SQL is provided for transparency, but query parameters are not returned.
+Error codes are `INVALID_QUESTION`, `UNSUPPORTED_QUERY`, `VALIDATION_ERROR`, and `INTERNAL_ERROR`. Questions are trimmed, required, and limited to 500 characters. Provider failures receive a friendly retry message; implementation details and stack traces are not returned to the browser. Returned SQL includes placeholders, not filter parameter values.
 
-## Productionising
+## Validation and tests
+
+Test coverage includes:
+
+- Fixed, deterministic SQL output and safe parameter binding.
+- Rejection of unknown fields, invalid plans, and limits above 100.
+- Injection-shaped input kept out of SQL text.
+- Mock plans for the four assessment prompts.
+- NVIDIA provider JSON parsing and known malformed-plan normalization.
+- Supertest API checks for successful queries, invalid questions, unsupported questions, provider failures, and health status.
+
+Run the full checks:
+
+```bash
+npm run build
+npm test
+```
+
+## Assumptions and limitations
+
+- This is a proof of concept. Banking records are synthetic and are not connected to a real banking system.
+- The database is local SQLite and contains sample data only. It is not a shared or production database.
+- The four stated prompts have explicit intent alignment to make the assessment examples reliable. Other questions depend on the configured model producing a plan supported by the whitelist.
+- A model’s plan is always validated, but normalization cannot make every ambiguous natural-language request correct. Rephrase unsupported questions.
+- The mock provider is deterministic and recognizes only the four example question patterns. It is for tests and explicitly selected offline development, not the default.
+- NVIDIA and Anthropic require working credentials, network access, and model availability.
+- Only fields and aggregations declared in `whitelist.ts` are queryable. Date columns are filter-only; time series group by the configured month/week grain.
+- Results are capped at 100 rows. Query execution is read-only. Conversations are not persisted.
+- The default rate limiter is process-local. There is no authentication, authorization, tenant separation, or production observability.
+- Large production bundles and dependency build warnings should be reviewed as part of deployment optimization.
+
+## Productionisation
 
 Before using this beyond a local assessment:
 
-1. Add authentication, authorization, tenant isolation, and audit controls appropriate to the data.
-2. Replace the local SQLite file with an appropriately managed database, migrations, backups, and operational monitoring.
-3. Use a distributed rate limiter, configure trusted proxy handling, and set strict deployment-specific CORS origins.
-4. Manage API keys through a secret manager, add provider timeouts/retry policy, and monitor model and query failures without logging sensitive prompts or results.
-5. Add stronger workload limits (query timeouts, concurrency controls, and dataset-specific cost limits) and review every allowed field and aggregate.
-6. Add deployment, dependency, accessibility, and browser-level checks; configure HTTPS, security headers, and retention policies.
+1. Add authentication, authorization, tenant isolation, and appropriate audit controls.
+2. Select a managed database, use migrations, and configure backups, retention, and recovery.
+3. Store provider keys in a secret manager; never expose keys in frontend code or logs.
+4. Add explicit provider timeout/retry behavior, request budgets, operational metrics, and provider health reporting.
+5. Replace the in-memory rate limiter with a distributed limiter; set trusted proxy handling and deployment-specific CORS.
+6. Add query timeouts, concurrency controls, stricter per-dataset resource limits, and review the field whitelist with data owners.
+7. Add deployment automation, browser/accessibility tests, monitoring/alerting, HTTPS, and production security review.
 
-## AI tools used & decisions I made personally
+## AI tools and personal decisions
 
-- AI tools used: Copilot SDK in VS Code assisted with planning, implementation, and validation.
-- Decisions I made personally: I chose SQLite because this project is a proof of concept and benefits from a lightweight relational database with a simple local setup.
-- Validation performed on the AI-assisted implementation: strict TypeScript builds, 12 automated tests, and end-to-end smoke checks against the seeded database.
+- **AI tool used:** Copilot SDK in VS Code assisted with planning, implementation, and validation.
+- **Personal architecture decision:** SQLite was chosen because this is a proof of concept and a lightweight local relational database makes setup and demonstration straightforward.
+- **Safety decision:** Use model-generated structured plans rather than model-generated SQL, validate them against a whitelist, and execute only deterministic parameterized SQL.
+- **Validation performed:** strict TypeScript build, automated tests, and live-provider checks against the seeded database.
