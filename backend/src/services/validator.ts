@@ -28,7 +28,17 @@ export function validateQueryPlan(input: unknown): QueryPlan {
       );
     }
   }
+  const metricAliases = plan.metrics.map((metric, index) => metricAlias(metric.fn, metric.field, index));
+  if (plan.metrics.some((metric, index) => metric.alias !== metricAliases[index])) {
+    throw new PlanValidationError("Metric aliases must match their deterministic output names.");
+  }
+  if (new Set(metricAliases).size !== metricAliases.length) {
+    throw new PlanValidationError("Metrics must have distinct output names.");
+  }
 
+  if (new Set(plan.dimensions).size !== plan.dimensions.length) {
+    throw new PlanValidationError("Dimensions must be unique.");
+  }
   for (const dimension of plan.dimensions) {
     if (definition.dimensions[dimension] === undefined && dimension !== "month" && dimension !== "week") {
       throw new PlanValidationError(`Dimension '${dimension}' is not supported for ${plan.dataset}.`);
@@ -47,7 +57,6 @@ export function validateQueryPlan(input: unknown): QueryPlan {
   if (
     plan.timeGrain !== undefined &&
     plan.dimensions.some((dimension) => dimension === "month" || dimension === "week") &&
-    plan.dimensions.some((dimension) => dimension !== "month" && dimension !== "week") &&
     !plan.dimensions.includes(plan.timeGrain)
   ) {
     throw new PlanValidationError("The time grain must match the selected time dimension.");
@@ -90,12 +99,32 @@ export function validateQueryPlan(input: unknown): QueryPlan {
   return plan;
 }
 
+export function metricAlias(
+  fn: "count" | "sum" | "avg",
+  field: string | undefined,
+  index: number
+): string {
+  if (fn === "count" && field === undefined) {
+    return "count";
+  }
+  if (fn === "count") {
+    return `count_${field}`;
+  }
+  if (field !== undefined) {
+    return `${fn}_${field}`;
+  }
+  return `metric_${index + 1}`;
+}
+
 function isSortableField(
   plan: QueryPlan,
   definition: (typeof DATASETS)[Dataset]
 ): boolean {
   return (
-    plan.metrics.some((metric) => metric.alias === plan.orderBy?.field) ||
+    plan.metrics.some(
+      (metric, index) =>
+        metricAlias(metric.fn, metric.field, index) === plan.orderBy?.field
+    ) ||
     plan.dimensions.some((dimension) => {
       if (dimension === "month" || dimension === "week") {
         return dimension === plan.orderBy?.field;

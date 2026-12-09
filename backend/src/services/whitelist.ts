@@ -9,7 +9,7 @@ export type DatasetDefinition = {
   table: string;
   alias: string;
   joins: string[];
-  metrics: Record<string, readonly ("count" | "sum" | "avg")[]>;
+  metrics: Record<string, { expression: string; functions: readonly ("count" | "sum" | "avg")[] }>;
   dimensions: Record<string, string>;
   filters: Record<string, FieldDefinition>;
   timeField: string;
@@ -21,7 +21,7 @@ export const DATASETS: Record<Dataset, DatasetDefinition> = {
     alias: "a",
     joins: ["JOIN branches b ON b.id = a.branch_id"],
     metrics: {
-      count: ["count"]
+      customer_id: { expression: "a.customer_id", functions: ["count"] }
     },
     dimensions: {
       segment: "a.segment",
@@ -49,8 +49,8 @@ export const DATASETS: Record<Dataset, DatasetDefinition> = {
       "JOIN branches b ON b.id = c.branch_id"
     ],
     metrics: {
-      count: ["count"],
-      amount: ["sum", "avg"]
+      customer_id: { expression: "t.customer_id", functions: ["count"] },
+      amount: { expression: "t.amount", functions: ["sum", "avg"] }
     },
     dimensions: {
       segment: "c.segment",
@@ -74,7 +74,7 @@ export const DATASETS: Record<Dataset, DatasetDefinition> = {
     alias: "c",
     joins: ["JOIN branches b ON b.id = c.branch_id"],
     metrics: {
-      count: ["count"]
+      customer_id: { expression: "c.id", functions: ["count"] }
     },
     dimensions: {
       segment: "c.segment",
@@ -99,7 +99,7 @@ export function isAllowedMetric(
 ): boolean {
   const definition = DATASETS[dataset];
   if (fn === "count") {
-    return field === undefined || field === "customer_id";
+    return field === undefined || definition.metrics[field]?.functions.includes(fn) === true;
   }
-  return field !== undefined && definition.metrics[field]?.includes(fn) === true;
+  return field !== undefined && definition.metrics[field]?.functions.includes(fn) === true;
 }
