@@ -36,7 +36,7 @@ README.md
 
 ## Completed functionality
 
-- Anthropic-backed planning by default; an explicit deterministic mock provider is available for tests or offline development.
+- NVIDIA Nemotron-backed planning by default; Anthropic and an explicit deterministic mock provider are optional alternatives.
 - Zod request and plan validation with dataset-specific field, metric, and dimension whitelists.
 - SQL assembled only from fixed table/field definitions. Filter values are always bound parameters; the planner never returns SQL.
 - Read-only SQLite execution with a hard maximum of 100 result rows.
@@ -51,7 +51,7 @@ Requires Node.js 20 or newer and npm.
 
 ```sh
 npm install
-# Add your Anthropic API key to .env
+# Add your NVIDIA API key to .env
 npm run seed
 npm run dev
 ```
@@ -68,7 +68,7 @@ npm test
 npm run seed
 ```
 
-Anthropic is the default provider. Set `ANTHROPIC_API_KEY` in `.env` before starting the backend. `ANTHROPIC_MODEL` can override the default model. The server refuses to start without a key; it does not silently switch providers. The deterministic mock provider remains available only when explicitly selected with `LLM_PROVIDER=mock`.
+NVIDIA is the default provider, using the OpenAI-compatible NVIDIA API endpoint and the `nvidia/nemotron-3.5-super-vl-120b-a12b` model. Set `NVIDIA_API_KEY` in `.env` before starting the backend. `NVIDIA_MODEL` can override the model. The server refuses to start without a key; it does not silently switch providers. Anthropic is also available by setting `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. The deterministic mock provider remains available only when explicitly selected with `LLM_PROVIDER=mock`.
 
 ## API
 
@@ -111,7 +111,7 @@ Error responses use `success: false` and a stable error code: `INVALID_QUESTION`
 
 - The data model is intentionally small and synthetic. It has no real customer data or connection to a banking system.
 - Mock mode supports the four demonstrated question patterns rather than being a general-purpose natural-language analyst.
-- Anthropic mode depends on the configured model being available and returning the requested JSON plan. Invalid model output is rejected by the same validator; there is no SQL-generation fallback.
+- NVIDIA and Anthropic modes depend on the configured model being available and returning the requested JSON plan. Invalid model output is rejected by the same validator; there is no SQL-generation fallback.
 - The supported fields and metrics are deliberately limited to those declared in the backend whitelist. Unsupported queries should be rephrased.
 - The database and rate limiter are local, single-process development defaults. There is no authentication, authorization, user-specific tenancy, or conversation persistence.
 - The date data is generated for 2025. The week grouping uses SQLite's `%W` week number.
