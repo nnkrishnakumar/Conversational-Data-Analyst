@@ -229,14 +229,16 @@ Foreign keys connect customers and applications to branches, and applications an
 
 Requires Node.js 20 or newer and npm.
 
-Run all commands from the **repository root** (the directory containing the root `package.json`):
+Run commands from the **repository root** (the directory containing the root `package.json`). In the Kali shell used for this project:
 
 ```bash
+cd ~/Documents/Boit/Conversational-Data-Analyst
 npm install
 cp .env.example .env
+nano .env
 ```
 
-Edit `.env` and set your NVIDIA API key:
+In `.env`, set your NVIDIA API key and save the file:
 
 ```dotenv
 LLM_PROVIDER=nvidia
@@ -246,7 +248,7 @@ NVIDIA_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
 
 Keep the key private. Do not commit `.env` or paste the key into issue reports or chat.
 
-Then seed the local database and start both applications:
+Then, still in the repository root, seed the database and start both applications:
 
 ```bash
 npm run seed
@@ -254,6 +256,8 @@ npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173). Vite serves the frontend and proxies `/api` calls to Express at [http://localhost:3001](http://localhost:3001). Keep the terminal running while you use the app; press `Ctrl+C` to stop it.
+
+If the repository is in a different location, replace the `cd` path with that location. After the first setup, starting the app only requires `cd` to the repository root and `npm run dev`.
 
 The seed script creates `backend/data/analyst.sqlite` relative to the backend workspace. An explicit `DATABASE_PATH` in `.env` is resolved relative to the backend working directory. Re-running the seed replaces the existing sample rows.
 
