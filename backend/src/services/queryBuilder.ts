@@ -89,7 +89,11 @@ export function buildQuery(plan: QueryPlan): BuiltQuery {
         throw new Error("An 'in' filter must contain a list.");
       }
       parameters.push(...filter.value);
-      return `${field.expression} IN (${filter.value.map(() => "?").join(", ")})`;
+      const expression =
+        field.valueType === "text"
+          ? `${field.expression} COLLATE NOCASE`
+          : field.expression;
+      return `${expression} IN (${filter.value.map(() => "?").join(", ")})`;
     }
 
     if (Array.isArray(filter.value)) {
@@ -97,7 +101,11 @@ export function buildQuery(plan: QueryPlan): BuiltQuery {
     }
     const operator = filter.op === "eq" ? "=" : filter.op === "gte" ? ">=" : "<=";
     parameters.push(filter.value);
-    return `${field.expression} ${operator} ?`;
+    const expression =
+      field.valueType === "text"
+        ? `${field.expression} COLLATE NOCASE`
+        : field.expression;
+    return `${expression} ${operator} ?`;
   });
 
   let orderBy = "";

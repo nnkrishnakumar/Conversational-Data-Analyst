@@ -15,9 +15,25 @@ describe("buildQuery", () => {
     });
 
     expect(buildQuery(plan)).toEqual({
-      sql: 'SELECT b.name AS "branch", COUNT(*) AS "count" FROM onboarding_applications a JOIN branches b ON b.id = a.branch_id WHERE a.status = ? GROUP BY b.name ORDER BY "count" DESC LIMIT ?',
+      sql: 'SELECT b.name AS "branch", COUNT(*) AS "count" FROM onboarding_applications a JOIN branches b ON b.id = a.branch_id WHERE a.status COLLATE NOCASE = ? GROUP BY b.name ORDER BY "count" DESC LIMIT ?',
       parameters: ["approved", 25],
       columns: ["branch", "count"]
+    });
+
+  });
+
+  it("matches case-insensitively for text filter values", () => {
+    const plan = validateQueryPlan({
+      dataset: "applications",
+      metrics: [{ fn: "count", alias: "count" }],
+      dimensions: ["segment"],
+      filters: [{ field: "segment", op: "in", value: ["retail", "sme"] }],
+      visualization: "bar"
+    });
+
+    expect(buildQuery(plan)).toMatchObject({
+      sql: expect.stringContaining("a.segment COLLATE NOCASE IN (?, ?)"),
+      parameters: ["retail", "sme", 100]
     });
   });
 });
