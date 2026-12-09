@@ -56,6 +56,7 @@ export const DATASETS: Record<Dataset, DatasetDefinition> = {
       segment: "c.segment",
       branch: "b.name",
       region: "b.region",
+      customer: "c.name",
       type: "t.type"
     },
     filters: {

@@ -121,6 +121,7 @@ function isSortableField(
   definition: (typeof DATASETS)[Dataset]
 ): boolean {
   return (
+    plan.timeGrain === plan.orderBy?.field ||
     plan.metrics.some(
       (metric, index) =>
         metricAlias(metric.fn, metric.field, index) === plan.orderBy?.field
