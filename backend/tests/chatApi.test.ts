@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   LlmProviderError,
   UnsupportedQueryError,
@@ -93,6 +93,22 @@ describe("POST /api/chat", () => {
     expect(response.status).toBe(422);
     expect(response.body.success).toBe(false);
     expect(response.body.error.code).toBe("UNSUPPORTED_QUERY");
+  });
+
+  it("replies politely to a greeting without calling the planner", async () => {
+    const plan = vi.fn(async () => {
+      throw new Error("Planner should not be called for a greeting.");
+    });
+    const response = await request(createApp({ plan }))
+      .post("/api/chat")
+      .send({ question: "How are you?" });
+
+    expect(response.status).toBe(422);
+    expect(response.body.error).toEqual({
+      code: "UNSUPPORTED_QUERY",
+      message: "I'm doing well, thanks for asking! I'm here to help analyze onboarding applications, customers, and transactions. What would you like to know?"
+    });
+    expect(plan).not.toHaveBeenCalled();
   });
 
   it("returns a friendly retry message when the LLM provider fails", async () => {

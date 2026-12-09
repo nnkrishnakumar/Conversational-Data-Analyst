@@ -23,6 +23,7 @@ A proof-of-concept full-stack app for asking questions about synthetic banking d
 ## Features
 
 - Chat-style React and TypeScript interface with prompt examples, loading feedback, and friendly errors.
+- Polite responses to common greetings such as “How are you?” without sending small talk to the analytics planner.
 - Natural-language question planning using NVIDIA Nemotron, with an explicitly selected deterministic mock provider for tests/offline development.
 - Four demonstration question intents:
   - Monthly onboarding applications by customer segment.
@@ -365,6 +366,7 @@ npm test
 - This is a proof of concept. Banking records are synthetic and are not connected to a real banking system.
 - The database is local SQLite and contains sample data only. It is not a shared or production database.
 - The four stated prompts have explicit intent alignment to make the assessment examples reliable. Other questions depend on the configured model producing a plan supported by the whitelist.
+- Common greetings receive a brief fixed response; unrelated questions are politely redirected to the supported analytics datasets.
 - A model’s plan is always validated, but normalization cannot make every ambiguous natural-language request correct. Rephrase unsupported questions.
 - The mock provider is deterministic and recognizes only the four example question patterns. It is for tests and explicitly selected offline development, not the default.
 - NVIDIA requires a working credential, network access, and model availability.

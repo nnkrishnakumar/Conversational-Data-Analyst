@@ -187,7 +187,7 @@ export default function App() {
 
 function friendlyError(code: string, message: string): string {
   if (code === "UNSUPPORTED_QUERY") {
-    return "I can help with onboarding applications, customers, and transactions. Try one of the example questions below.";
+    return message;
   }
   if (code === "INVALID_QUESTION") {
     return "Please enter a question with up to 500 characters.";
