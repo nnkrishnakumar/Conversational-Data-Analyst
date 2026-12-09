@@ -131,6 +131,6 @@ Before using this beyond a local assessment:
 
 ## AI tools used & decisions I made personally
 
-- AI tools used: [Add the tools used during your assessment.]
-- Decisions I made personally: [Describe the architecture, validation, safety, and UX decisions you personally reviewed or changed.]
-- AI-generated code I reviewed or modified: [List relevant areas and what you changed.]
+- AI tools used: Copilot SDK in VS Code assisted with planning, implementation, and validation.
+- Decisions I made personally: I chose SQLite because this project is a proof of concept and benefits from a lightweight relational database with a simple local setup.
+- Validation performed on the AI-assisted implementation: strict TypeScript builds, 12 automated tests, and end-to-end smoke checks against the seeded database.
