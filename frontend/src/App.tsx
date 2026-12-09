@@ -19,12 +19,13 @@ const examples = [
 ];
 
 export default function App() {
+  const welcomeMessage: ChatMessage = {
+    id: 0,
+    role: "assistant",
+    text: "Ask a question about onboarding, customers, or transactions. I’ll query the sample banking data and show the result."
+  };
   const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 0,
-      role: "assistant",
-      text: "Ask a question about onboarding, customers, or transactions. I’ll query the sample banking data and show the result."
-    }
+    welcomeMessage
   ]);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,7 +38,11 @@ export default function App() {
 
   async function submitQuestion(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    const submittedQuestion = question.trim();
+    await submitText(question);
+  }
+
+  async function submitText(rawQuestion: string): Promise<void> {
+    const submittedQuestion = rawQuestion.trim();
     if (submittedQuestion.length === 0 || loading) {
       return;
     }
@@ -58,26 +63,31 @@ export default function App() {
     setLoading(true);
     setMessages((current) => [...current, { id: userId, role: "user", text: submittedQuestion }]);
 
-    const response = await sendQuestion(submittedQuestion);
-    if (response.success) {
-      setMessages((current) => [...current, {
-        id: assistantId,
-        role: "assistant",
-        text: response.data.answer,
-        result: response.data
-      }]);
-    } else {
-      setMessages((current) => [...current, {
-        id: assistantId,
-        role: "assistant",
-        text: friendlyError(response.error.code, response.error.message)
-      }]);
+    try {
+      const response = await sendQuestion(submittedQuestion);
+      if (response.success) {
+        setMessages((current) => [...current, {
+          id: assistantId,
+          role: "assistant",
+          text: response.data.answer,
+          result: response.data
+        }]);
+      } else {
+        setMessages((current) => [...current, {
+          id: assistantId,
+          role: "assistant",
+          text: friendlyError(response.error.code, response.error.message)
+        }]);
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
-  function chooseExample(example: string): void {
-    setQuestion(example);
+  function startNewConversation(): void {
+    setMessages([welcomeMessage]);
+    setQuestion("");
+    setNextId(1);
   }
 
   return (
@@ -87,7 +97,18 @@ export default function App() {
           <span className="brand-mark">C</span>
           <span>Conversational Analyst</span>
         </a>
-        <span className="data-badge"><span /> Sample banking data</span>
+        <div className="topbar-actions">
+          <span className="data-badge"><span /> Sample banking data</span>
+          <button
+            className="new-chat-button"
+            type="button"
+            onClick={startNewConversation}
+            disabled={loading}
+          >
+            <span aria-hidden="true">+</span>
+            New chat
+          </button>
+        </div>
       </header>
 
       <section className="workspace">
@@ -135,13 +156,13 @@ export default function App() {
 
           <div className="composer-area">
             <div className="examples" aria-label="Example questions">
-              <span className="example-label">TRY ASKING</span>
+              <span className="example-label">TRY A QUESTION</span>
               {examples.map((example) => (
                 <button
                   type="button"
                   className="example-chip"
                   key={example}
-                  onClick={() => chooseExample(example)}
+                  onClick={() => void submitText(example)}
                   disabled={loading}
                 >
                   {example}
@@ -165,7 +186,9 @@ export default function App() {
                 }}
                 disabled={loading}
               />
-              <span className="character-count">{question.length}/500</span>
+              <span className={`character-count${question.length > 450 ? " character-count-warning" : ""}`}>
+                {question.length}/500
+              </span>
               <button
                 className="send-button"
                 type="submit"
@@ -177,7 +200,10 @@ export default function App() {
                 </svg>
               </button>
             </form>
-            <p className="privacy-note">Answers are generated from the connected sample database.</p>
+            <div className="composer-footer">
+              <p className="keyboard-hint"><kbd>Enter</kbd> to send <span>·</span> <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</p>
+              <p className="privacy-note">Answers use the connected sample database.</p>
+            </div>
           </div>
         </section>
       </section>
