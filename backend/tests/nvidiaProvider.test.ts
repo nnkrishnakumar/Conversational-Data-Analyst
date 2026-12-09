@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LlmProviderError, NvidiaLlmProvider } from "../src/services/llmProvider.js";
+import { validateQueryPlan } from "../src/services/validator.js";
 
 const queryPlan = {
   dataset: "applications",
@@ -109,5 +110,70 @@ describe("NvidiaLlmProvider", () => {
 
     const provider = new NvidiaLlmProvider("test-key");
     await expect(provider.plan("Compare onboarding applications by segment")).resolves.toEqual(queryPlan);
+  });
+
+  it("normalizes count fields and date dimensions to a requested month grain", async () => {
+    const imperfectPlan = {
+      dataset: "applications",
+      metrics: [{ fn: "count", field: "applications", alias: "count_applications" }],
+      dimensions: ["submitted_at", "customer_segment"],
+      filters: [],
+      visualization: "line"
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({
+      id: "completion-test",
+      object: "chat.completion",
+      created: 1,
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      choices: [{
+        index: 0,
+        finish_reason: "stop",
+        message: { role: "assistant", content: JSON.stringify(imperfectPlan) }
+      }]
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    }));
+
+    const provider = new NvidiaLlmProvider("test-key");
+    const plan = validateQueryPlan(
+      await provider.plan("Show monthly onboarding applications by customer segment")
+    );
+    expect(plan.metrics).toEqual([{ fn: "count", alias: "count" }]);
+    expect(plan.dimensions).toEqual(["month", "segment"]);
+    expect(plan.timeGrain).toBe("month");
+  });
+
+  it("normalizes a boolean derived flag for rejection-rate questions", async () => {
+    const imperfectPlan = {
+      dataset: "applications",
+      metrics: [{ fn: "count", alias: "count" }],
+      dimensions: ["branch"],
+      filters: [],
+      derived: true,
+      orderBy: { field: "rejection_rate", direction: "desc" },
+      limit: 10,
+      visualization: "bar"
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({
+      id: "completion-test",
+      object: "chat.completion",
+      created: 1,
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      choices: [{
+        index: 0,
+        finish_reason: "stop",
+        message: { role: "assistant", content: JSON.stringify(imperfectPlan) }
+      }]
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    }));
+
+    const plan = validateQueryPlan(
+      await new NvidiaLlmProvider("test-key").plan("Which branches have the highest rejection rate?")
+    );
+    expect(plan.derived).toBe("rejection_rate");
+    expect(plan.orderBy?.field).toBe("rejection_rate");
   });
 });

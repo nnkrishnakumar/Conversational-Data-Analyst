@@ -183,7 +183,8 @@ export class NvidiaLlmProvider implements LlmProvider {
       );
     }
 
-    return parsePlanResponse(content, "The NVIDIA model");
+    const parsed = parsePlanResponse(content, "The NVIDIA model");
+    return normalizeModelPlan(parsed, question);
   }
 }
 
@@ -242,4 +243,159 @@ function parsePlanResponse(content: string, providerName: string): unknown {
     throw new UnsupportedQueryError();
   }
   return parsed;
+}
+
+function normalizeModelPlan(input: unknown, question: string): unknown {
+  if (!isRecord(input)) {
+    return input;
+  }
+
+  const nestedPlan = isRecord(input.plan)
+    ? input.plan
+    : isRecord(input.query_plan)
+      ? input.query_plan
+      : input;
+  const plan: Record<string, unknown> = { ...nestedPlan };
+  const questionText = question.toLowerCase();
+  let dimensions: unknown[];
+
+  if (Array.isArray(plan.metrics)) {
+    plan.metrics = plan.metrics.map((metric, index) => normalizeMetric(metric, index));
+  }
+  if (Array.isArray(plan.dimensions)) {
+    dimensions = [];
+    for (const rawDimension of plan.dimensions) {
+      if (typeof rawDimension !== "string") {
+        dimensions.push(rawDimension);
+        continue;
+      }
+      const dimension = canonicalName(rawDimension);
+      if (dimension === "submitted_at" || dimension === "created_at") {
+        if (/\b(month|monthly)\b/u.test(questionText)) {
+          plan.timeGrain = "month";
+        } else if (/\b(week|weekly)\b/u.test(questionText)) {
+          plan.timeGrain = "week";
+        } else {
+          dimensions.push(dimension);
+        }
+      } else {
+        dimensions.push(dimension);
+      }
+    }
+  } else {
+    dimensions = [];
+  }
+  plan.dimensions = dimensions;
+
+  if (!Array.isArray(plan.filters)) {
+    plan.filters = [];
+  } else {
+    plan.filters = plan.filters.map(normalizeFilter);
+  }
+
+  if (plan.timeGrain === undefined) {
+    if (/\b(month|monthly)\b/u.test(questionText)) {
+      plan.timeGrain = "month";
+    } else if (/\b(week|weekly)\b/u.test(questionText)) {
+      plan.timeGrain = "week";
+    }
+  }
+  if (plan.timeGrain !== undefined && !dimensions.includes(plan.timeGrain)) {
+    dimensions.unshift(plan.timeGrain);
+  }
+  plan.dimensions = dimensions;
+  if (plan.timeGrain !== undefined && plan.visualization === undefined) {
+    plan.visualization = "line";
+  }
+  if (
+    plan.derived === true &&
+    /\brejection\s+rate\b/u.test(questionText)
+  ) {
+    plan.derived = "rejection_rate";
+  }
+
+  if (plan.orderBy !== undefined && isRecord(plan.orderBy)) {
+    plan.orderBy = {
+      ...plan.orderBy,
+      field: typeof plan.orderBy.field === "string"
+        ? canonicalName(plan.orderBy.field)
+        : plan.orderBy.field
+    };
+  }
+
+  return plan;
+}
+
+function normalizeMetric(input: unknown, index: number): unknown {
+  if (!isRecord(input)) {
+    return input;
+  }
+  const fn = typeof input.fn === "string" ? input.fn.toLowerCase() : input.fn;
+  const normalized: Record<string, unknown> = { ...input, fn };
+  if (typeof input.field === "string") {
+    const field = canonicalName(input.field);
+    if (fn === "count") {
+      delete normalized.field;
+      normalized.alias = "count";
+    } else {
+      normalized.field = field;
+      normalized.alias = `${String(fn)}_${field}`;
+    }
+  } else if (fn === "count") {
+    delete normalized.field;
+    normalized.alias = "count";
+  } else if (typeof fn === "string") {
+    normalized.alias = `${fn}_amount`;
+  } else {
+    normalized.alias = `metric_${index + 1}`;
+  }
+  return normalized;
+}
+
+function normalizeFilter(input: unknown): unknown {
+  if (!isRecord(input)) {
+    return input;
+  }
+  const field = typeof input.field === "string"
+    ? canonicalName(input.field)
+    : typeof input.key === "string"
+      ? canonicalName(input.key)
+      : input.field;
+  const operator = typeof input.op === "string"
+    ? input.op.toLowerCase()
+    : typeof input.operator === "string"
+      ? input.operator.toLowerCase()
+      : input.op;
+  const op = operator === "=" || operator === "equals" ? "eq"
+    : operator === "in" ? "in"
+      : operator === ">=" || operator === "greater_than_or_equal" ? "gte"
+        : operator === "<=" || operator === "less_than_or_equal" ? "lte"
+          : operator;
+
+  return { ...input, field, op };
+}
+
+function canonicalName(value: string): string {
+  const normalized = value.trim().toLowerCase().replaceAll(" ", "_");
+  const aliases: Record<string, string> = {
+    application: "applications",
+    onboarding_application: "applications",
+    onboarding_applications: "applications",
+    transaction: "transactions",
+    transaction_value: "amount",
+    transaction_amount: "amount",
+    customer_name: "customer",
+    customer_segment: "segment",
+    branch_name: "branch",
+    rejectionrate: "rejection_rate",
+    rejection_rate: "rejection_rate",
+    submitted_date: "submitted_at",
+    application_date: "submitted_at",
+    transaction_date: "created_at"
+  };
+  return aliases[normalized] ?? normalized;
+}
+
+function isRecord(input: unknown): input is Record<string, unknown> {
+  return typeof input === "object" && input !== null && !Array.isArray(input);
 }
