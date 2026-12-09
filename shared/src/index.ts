@@ -69,3 +69,24 @@ export interface ChatErrorResponse {
 }
 
 export type ChatResponse = ChatSuccessResponse | ChatErrorResponse;
+
+export const chatResponseSchema = z.union([
+  z.object({
+    success: z.literal(true),
+    data: z.object({
+      answer: z.string(),
+      visualization: visualizationSchema,
+      columns: z.array(z.string()),
+      rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
+      plan: queryPlanSchema,
+      sql: z.string()
+    }).strict()
+  }).strict(),
+  z.object({
+    success: z.literal(false),
+    error: z.object({
+      code: z.enum(["INVALID_QUESTION", "UNSUPPORTED_QUERY", "VALIDATION_ERROR", "INTERNAL_ERROR"]),
+      message: z.string()
+    }).strict()
+  }).strict()
+]);
